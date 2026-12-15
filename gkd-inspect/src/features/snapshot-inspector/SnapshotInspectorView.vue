@@ -4,7 +4,7 @@ import { shallowReactive, shallowRef } from 'vue';
 import { useSnapshotRoute } from './snapshot_route';
 
 import GkSvg from '@/shared/ui/GkSvg.vue';
-import { loadingBar, message } from '@/shared/services/feedback';
+import { message } from '@/shared/services/feedback';
 import AttrCard from './AttrCard.vue';
 import OverlapCard from './OverlapCard.vue';
 import RuleCard from './RuleCard.vue';
@@ -50,24 +50,15 @@ const setPanelLayout = (
 };
 
 const loadPageFromRoute = async (target: RouteLocationNormalized) => {
-  loadingBar.start();
   const result = await loadSnapshotFromRoute(target);
   if (result.status === 'stale') return;
   if (result.status === 'error') {
     message.error(result.error.message);
-    loadingBar.error();
     return;
   }
   if (result.value) message.error(result.value.message);
-  loadingBar.finish();
 };
-const cancelPageLoad = () => {
-  cancelLoad();
-  loadingBar.finish();
-};
-useSnapshotRoute((target) => {
-  void loadPageFromRoute(target);
-}, cancelPageLoad);
+useSnapshotRoute(loadPageFromRoute, cancelLoad);
 const getSessionBoolean = (key: string, fallback: boolean) => {
   const value = sessionStorage.getItem(key);
   return value == null ? fallback : value == 'true';
@@ -222,10 +213,11 @@ const setTrackVisible = (visible: boolean) => {
     </GkFullscreenDialog>
   </template>
   <div
-    v-else-if="!loading"
-    class="w-(--gkd-w) h-(--gkd-h) flex flex-col items-center"
+    v-else
+    class="w-(--gkd-w) h-(--gkd-h) flex flex-col items-center pt-[160px]"
   >
-    <div class="mt-[160px]">
+    <div v-if="loading">正在加载快照…</div>
+    <div v-else>
       <span>快照数据缺失，</span>
       <a
         class="text-blue-400 transition-colors hover:text-[rgb(from_currentColor_r_g_b_/_50%)]"

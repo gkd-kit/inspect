@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useSingleTask } from '@/shared/lib/latest_task';
-import { loadingBar, message } from '@/shared/services/feedback';
+import { message } from '@/shared/services/feedback';
 import { gmOk } from '@/shared/api/gm';
 import { importFromNetwork } from '@/features/snapshot-management/import';
 import { delay } from '@/shared/lib/async';
@@ -50,13 +50,11 @@ const importTask = useSingleTask(async ({ commit, isCurrent }) => {
       }
     }
   }
-  loadingBar.start();
   try {
     const [snapshot] =
       (await importFromNetwork(importId ? getImportFileUrl(importId) : url)) ||
       [];
     if (snapshot) {
-      loadingBar.finish();
       if (snapshot?.id) {
         commit(() => {
           if (importId) {
@@ -71,12 +69,11 @@ const importTask = useSingleTask(async ({ commit, isCurrent }) => {
       }
     } else throw new Error(`获取资源失败`);
   } catch (error) {
-    loadingBar.error();
     throw new Error(`加载资源失败`, { cause: error });
   }
 });
 const loading = importTask.loading;
-const tip = computed(() => importTask.error.value?.message || `加载中...`);
+const tip = computed(() => importTask.error.value?.message || '正在导入快照…');
 onMounted(() => {
   void importTask.run();
 });

@@ -1,8 +1,4 @@
 import { createDiscreteApi } from 'naive-ui';
 
-const { message, dialog, loadingBar } = createDiscreteApi([
-  'message',
-  'dialog',
-  'loadingBar',
-]);
-export { message, dialog, loadingBar };
+const { message, dialog } = createDiscreteApi(['message', 'dialog']);
+export { message, dialog };
