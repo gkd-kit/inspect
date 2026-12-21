@@ -29,6 +29,11 @@
 - 与组件绑定的公开类型使用完整组件名前缀，例如 `GkDraggableCardValue`；非组件工具函数不强制使用 `Gk` 前缀。
 - 所有项目组件继续使用 PascalCase；禁止通过别名、全局注册或小写标签绕过组件命名检查。
 
+## GKD 设备接口
+
+- `POST /api/:method` 的请求体只允许 JSON 对象或 FormData，无参数时发送 `{}`。响应体只允许 JSON 对象或二进制文件，无返回值时约定为 `{}`。
+- 纯列表响应统一使用 `ListResult<T>`，列表放在 `items` 字段，空列表返回 `{"items":[]}`。复合对象中的列表和标量保留业务字段名。v1.13.2 的响应差异在设备 API 层处理。
+
 ## 源码架构边界
 
 - 源码依赖方向为 `app -> pages -> features -> entities -> shared`，低层不得反向依赖高层。

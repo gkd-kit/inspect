@@ -53,24 +53,6 @@ export async function readRpcResponse(response: Response): Promise<Response> {
       path,
     });
   }
-  if (status !== null) {
-    throw new Error(`未知 RPC 状态: ${status}`);
-  }
-
-  // Older GKD servers signal errors only in the JSON body.
-  if (response.headers.get('Content-Type')?.includes('application/json')) {
-    const error: unknown = await response.clone().json();
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      '__error' in error &&
-      error.__error === true
-    ) {
-      if (!('message' in error) || typeof error.message !== 'string') {
-        throw new Error('旧版 RPC 错误响应缺少 message');
-      }
-      throw new RpcException({ code: 'LEGACY_ERROR', message: error.message });
-    }
-  }
-  return response;
+  if (status === null) throw new Error('缺少 GKD-RPC-Status 响应头');
+  throw new Error(`未知 RPC 状态: ${status}`);
 }

@@ -15,6 +15,8 @@ import type { Snapshot } from '@/entities/snapshot/types';
 import GkSvg from '@/shared/ui/GkSvg.vue';
 import { useLatestTask } from '@/shared/lib/latest_task';
 import { useDeviceApi } from './api';
+import { takeConnectionLink, type ConnectionLink } from './connectionLink';
+import { requestDeviceToken } from './tokenDialog';
 import { toValidURL } from '@/shared/lib/check';
 import { message } from '@/shared/services/feedback';
 import { errorWrap } from '@/shared/services/error';
@@ -41,7 +43,7 @@ const {
   disconnect,
   prepareConnection,
   applyConnection,
-} = useDeviceApi();
+} = useDeviceApi(requestDeviceToken);
 const link = shallowRef(localStorage.getItem(`device_link`) || ``);
 const snapshots = shallowRef<Snapshot[]>([]);
 const updateLink = (value: string) => {
@@ -58,26 +60,28 @@ const snapshotsTask = useLatestTask(async ({ commit }) => {
 const loadSnapshots = async () => {
   await snapshotsTask.run();
 };
-const connectTask = useLatestTask(async ({ commit }) => {
-  if (!link.value) return;
-  const address = errorWrap(
-    () => new URL(link.value.trim()),
-    () => '非法设备地址',
-  ).origin;
-  const result = await prepareConnection(address);
-  if (
-    !commit(() => {
-      snapshotsTask.cancel();
-      applyConnection(result);
-      link.value = address;
-      snapshots.value = result.snapshots.sort((a, b) => b.id - a.id);
-      checkedRowKeys.value = [];
-      localStorage.setItem('device_link', address);
-      document.title = serverTitle.value;
-    })
-  )
-    result.controller.abort();
-});
+const connectTask = useLatestTask(
+  async ({ commit }, connection?: ConnectionLink) => {
+    if (!link.value) return;
+    const address = errorWrap(
+      () => new URL(link.value.trim()),
+      () => '非法设备地址',
+    ).origin;
+    const result = await prepareConnection(address, connection);
+    if (
+      !commit(() => {
+        snapshotsTask.cancel();
+        applyConnection(result);
+        link.value = address;
+        snapshots.value = result.snapshots.sort((a, b) => b.id - a.id);
+        checkedRowKeys.value = [];
+        localStorage.setItem('device_link', address);
+        document.title = serverTitle.value;
+      })
+    )
+      result.controller.abort();
+  },
+);
 
 const serverTitle = computed(() => {
   if (!serverInfo.value) return '未连接设备';
@@ -87,7 +91,9 @@ const serverTitle = computed(() => {
 });
 
 onMounted(() => {
-  if (toValidURL(link.value)) void connectTask.run();
+  const connection = takeConnectionLink();
+  if (connection) updateLink(connection.origin);
+  if (toValidURL(link.value)) void connectTask.run(connection);
 });
 onBeforeUnmount(() => {
   connectTask.cancel();
@@ -280,7 +286,7 @@ const stopConnection = () => {
           placeholder="请输入设备地址"
           class="font-mono!"
           :style="{ width: `240px` }"
-          @keyup.enter="connectTask.run"
+          @keyup.enter="connectTask.run()"
           @update:value="updateLink"
         >
           <template #suffix>
@@ -290,7 +296,7 @@ const stopConnection = () => {
                   text
                   style="--n-icon-size: 20px"
                   :loading="connectTask.loading.value"
-                  @click="connectTask.run"
+                  @click="connectTask.run()"
                 >
                   <template #icon><GkSvg name="refresh" /></template>
                 </NButton>

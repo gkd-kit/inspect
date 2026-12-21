@@ -1,7 +1,7 @@
 import type { AppInfo, DeviceInfo } from '@/entities/snapshot/types';
 
-export interface RpcSuccess {
-  message: 'success';
+export interface ListResult<T> {
+  items: T[];
 }
 
 export interface RpcError {

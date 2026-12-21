@@ -4,7 +4,7 @@ import { readRpcResponse, RpcException } from './rpc.ts';
 
 test('新协议成功 JSON 不会为错误检查而消耗或克隆响应体', async () => {
   const response = Response.json(
-    { __error: true, result: false },
+    { result: false },
     { headers: { 'gkd-rpc-status': 'ok' } },
   );
   response.clone = () => {
@@ -12,7 +12,7 @@ test('新协议成功 JSON 不会为错误检查而消耗或克隆响应体', as
   };
   assert.equal(await readRpcResponse(response), response);
   assert.equal(response.bodyUsed, false);
-  assert.deepEqual(await response.json(), { __error: true, result: false });
+  assert.deepEqual(await response.json(), { result: false });
 });
 
 test('二进制成功响应保持原始字节，响应头名称大小写不影响判定', async () => {
@@ -164,15 +164,13 @@ test('错误体损坏、缺少字段或未知状态属于协议错误', async ()
   );
 });
 
-test('旧服务的 __error 仍被识别，成功数据保留给调用方读取', async () => {
-  await assert.rejects(
-    readRpcResponse(Response.json({ __error: true, message: '旧版错误' })),
-    (error: unknown) =>
-      error instanceof RpcException && error.code === 'LEGACY_ERROR',
-  );
-  const response = Response.json([{ id: 7 }]);
-  assert.equal(await readRpcResponse(response), response);
-  assert.deepEqual(await response.json(), [{ id: 7 }]);
+test('缺少 GKD-RPC-Status 时拒绝响应，不尝试解析正文', async () => {
+  const response = Response.json({ message: 'success' });
+  await assert.rejects(readRpcResponse(response), {
+    name: 'Error',
+    message: '缺少 GKD-RPC-Status 响应头',
+  });
+  assert.equal(response.bodyUsed, false);
 });
 
 test('非成功 HTTP 响应不当作业务错误读取', async () => {

@@ -1,4 +1,3 @@
-import { toValidURL } from '@/shared/lib/check';
 import {
   getKnownLogRoute,
   isValidLogPath,
@@ -84,15 +83,6 @@ const router = createRouter({
     {
       path: '/device',
       component: recordModule(() => import('@/pages/device/DevicePage.vue')),
-      beforeEnter(to) {
-        const u = toValidURL(String(to.query.url));
-        if (u) {
-          localStorage.setItem('device_link', u.origin);
-          const query = { ...to.query };
-          delete query.url;
-          return { path: to.path, query, hash: to.hash };
-        }
-      },
       meta: { title: '连接设备' },
     },
     {

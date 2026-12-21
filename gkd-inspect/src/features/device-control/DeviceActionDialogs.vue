@@ -85,10 +85,6 @@ const executeSelector = useSingleTask(async () => {
     ...clickAction,
     fastQuery: clickAction.quickFind,
   });
-  if (result.message) {
-    message.success(`操作成功:` + result.message);
-    return;
-  }
   if (result.action) {
     message.success((result.result ? `操作成功:` : `操作失败`) + result.action);
   } else if (result.result) {

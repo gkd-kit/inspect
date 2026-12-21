@@ -41,6 +41,13 @@ export default defineConfig(() => {
       port,
     },
     build: {
+      rolldownOptions: {
+        input: { index: 'index.html', connect: 'src/app/connect.ts' },
+        output: {
+          entryFileNames: (chunk) =>
+            chunk.name === 'connect' ? 'connect.js' : 'assets/[name]-[hash].js',
+        },
+      },
       sourcemap: true,
       chunkSizeWarningLimit: Number.MAX_SAFE_INTEGER,
     },

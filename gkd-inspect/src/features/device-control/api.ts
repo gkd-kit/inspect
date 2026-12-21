@@ -1,40 +1,48 @@
 import { computed, shallowRef } from 'vue';
 import type { Snapshot } from '@/entities/snapshot/types';
-import type { RpcSuccess, ServerInfo } from '@/features/device-control/types';
-import { readRpcResponse, RpcException } from './rpc';
+import type { ListResult, ServerInfo } from '@/features/device-control/types';
+import { RpcException } from './rpc';
+import { createDeviceAuth, type RequestToken } from './deviceAuth';
+import type { ConnectionLink } from './connectionLink';
 import { message } from '@/shared/services/feedback';
 import { enhanceFetch } from '@/features/network-access/enhanceFetch';
 import type { GmXhrOptions } from '@/shared/api/gm';
 
-interface Reqid {
-  id: number;
-}
+type ReqId = { id: number };
 
 const createDeviceApi = (
-  origin: string | undefined,
+  origin: string,
   signal: AbortSignal,
-  getServerInfo: () => ServerInfo | undefined,
+  requestToken: RequestToken,
+  link?: ConnectionLink,
 ) => {
-  const request = async (
+  const authenticated = createDeviceAuth(origin, signal, requestToken, link);
+  const baseRpc = async (
     name: string,
-    init?: RequestInit,
+    data: Record<string, unknown>,
     xhrDetails?: (arg: GmXhrOptions) => GmXhrOptions,
   ) => {
     if (!origin) {
       throw new Error(`origin must exist`);
     }
     const u = new URL(`/api/` + name, origin);
-    const response = await enhanceFetch(
-      u,
-      { ...init, signal },
-      xhrDetails,
-    ).catch((e) => {
-      if (!(e instanceof DOMException && e.name == 'AbortError')) {
-        message.error(`网络错误:` + name);
-      }
-      throw e;
-    });
-    return readRpcResponse(response).catch((error: unknown) => {
+    return authenticated((token) =>
+      enhanceFetch(
+        u,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify(data),
+          signal,
+        },
+        xhrDetails,
+      ),
+    ).catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'AbortError')
+        throw error;
       message.error(
         error instanceof RpcException
           ? error.path
@@ -45,53 +53,32 @@ const createDeviceApi = (
       throw error;
     });
   };
-  const baseRpc = async (
+  const jsonRpc = async <T extends object>(
     name: string,
-    data: object = {},
-    xhrDetails?: (arg: GmXhrOptions) => GmXhrOptions,
-  ) => {
-    return request(
-      name,
-      {
-        method: 'post',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(data),
-      },
-      xhrDetails,
-    );
-  };
-  const jsonRpc = async <T>(name: string, data: object = {}): Promise<T> => {
+    data: Record<string, unknown> = {},
+  ): Promise<T> => {
     return baseRpc(name, data).then((r) => r.json());
   };
-  const bfRpc = async (
-    name: string,
-    data: object = {},
-  ): Promise<ArrayBuffer> => {
-    return baseRpc(name, data, (v) => {
-      // must set responseType to get binary data
-      v.responseType = 'arraybuffer';
-      return v;
-    }).then((r) => r.arrayBuffer());
-  };
   const api = {
-    getServerInfo: async () => jsonRpc<ServerInfo>(`getServerInfo`),
-    getSnapshot: async (data: Reqid): Promise<Snapshot> => {
-      if (getServerInfo()?.gkdAppInfo?.versionName === '1.10.4') {
-        // 兼容旧版本 BUG
-        // https://github.com/gkd-kit/gkd/blob/v1.10.4/app/src/main/kotlin/li/songe/gkd/debug/HttpService.kt#L198
-        return request('snapshot?id=' + data.id).then((r) => r.json());
-      }
-      return jsonRpc(`getSnapshot`, data);
+    getServerInfo: () => jsonRpc<ServerInfo>('getServerInfo'),
+    getSnapshot: (data: ReqId) => jsonRpc<Snapshot>('getSnapshot', data),
+    getScreenshot: async (data: ReqId) => {
+      const response = await baseRpc('getScreenshot', data, (options) => {
+        options.responseType = 'arraybuffer';
+        return options;
+      });
+      return response.arrayBuffer();
     },
-    getScreenshot: async (data: Reqid) => {
-      return bfRpc(`getScreenshot`, data);
+    captureSnapshot: () => jsonRpc<Snapshot>('captureSnapshot'),
+    getSnapshots: async () => {
+      // GKD v1.13.2 returns the array directly.
+      const result = await jsonRpc<ListResult<Snapshot> | Snapshot[]>(
+        'getSnapshots',
+      );
+      return Array.isArray(result) ? result : result.items;
     },
-    captureSnapshot: async () => jsonRpc<Snapshot>(`captureSnapshot`),
-    getSnapshots: async () => jsonRpc<Snapshot[]>(`getSnapshots`),
-    updateSubscription: async (data: any) => {
-      return jsonRpc<RpcSuccess>(`updateSubscription`, {
+    updateSubscription: async (data: Record<string, unknown>) => {
+      await jsonRpc('updateSubscription', {
         ...data,
         id: -1,
         name: '内存订阅',
@@ -105,20 +92,18 @@ const createDeviceApi = (
     }) => {
       data = structuredClone(data);
       data.action ||= undefined;
-      return jsonRpc<{ message: string; action: string; result: boolean }>(
-        `execSelector`,
-        data,
-      );
+      return jsonRpc<{ action: string; result: boolean }>('execSelector', data);
     },
-    deleteSnapshot: async (data: Reqid) => {
-      return jsonRpc<RpcSuccess>(`deleteSnapshot`, data);
+    deleteSnapshot: async (data: ReqId) => {
+      await jsonRpc('deleteSnapshot', data);
     },
   };
   return api;
 };
 
 export type DeviceApi = ReturnType<typeof createDeviceApi>;
-export const useDeviceApi = () => {
+export const useDeviceApi = (requestToken: RequestToken) => {
+  let preparing: AbortController | undefined;
   const connection = shallowRef<{
     origin: string;
     serverInfo: ServerInfo;
@@ -126,24 +111,24 @@ export const useDeviceApi = () => {
     controller: AbortController;
   }>();
   const disconnectedApi = createDeviceApi(
-    undefined,
+    '',
     new AbortController().signal,
-    () => undefined,
+    requestToken,
   );
-  const prepareConnection = async (origin: string) => {
+  const prepareConnection = async (origin: string, link?: ConnectionLink) => {
+    preparing?.abort();
     const controller = new AbortController();
-    let serverInfo: ServerInfo | undefined;
-    const api = createDeviceApi(origin, controller.signal, () => serverInfo);
+    preparing = controller;
+    const api = createDeviceApi(origin, controller.signal, requestToken, link);
     try {
-      const [info, snapshots] = await Promise.all([
-        api.getServerInfo(),
-        api.getSnapshots(),
-      ]);
-      serverInfo = info;
+      const info = await api.getServerInfo();
+      const snapshots = await api.getSnapshots();
       return { origin, serverInfo: info, snapshots, api, controller };
     } catch (error) {
       controller.abort();
       throw error;
+    } finally {
+      if (preparing === controller) preparing = undefined;
     }
   };
   const applyConnection = (value: NonNullable<typeof connection.value>) => {
@@ -151,6 +136,7 @@ export const useDeviceApi = () => {
     connection.value = value;
   };
   const disconnect = () => {
+    preparing?.abort();
     connection.value?.controller.abort();
     connection.value = undefined;
   };
